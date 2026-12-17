@@ -1,11 +1,11 @@
-// One click to test the theory against what it claims, on topics with hidden themes:
+// One click to test the theory against what it claims, on texts with hidden themes:
 //   1. placing at recall, toward the alike neighbours, puts alike memories next to each other
-//   2. an empty cell many edges pass lies between memories of one theme: a missing memory,
+//   2. an empty cell many links pass lies between memories of one theme: a missing memory,
 //      and the words those memories share name it
 // Each claim is measured against placements that drop the rule, over many recall orders.
 
 // the projects of elainable, each a hidden theme; a project's name is never one of its own
-// topics, so each project is a memory that is missing. The bridges join two projects
+// texts, so each project is a memory that is missing. The bridges join two projects
 const THEMES = {
     "elc": [
         "self-hosted compiler to C99", "compiler bootstrap fixed point", "generics and static traits",
@@ -40,7 +40,7 @@ const THEMES = {
         "key grabs spawn a terminal", "tiling layout as a pure function", "link joins config and engine",
     ],
     "unit-memory-graph": [
-        "one memory per lattice cell", "memory placed at recall time", "link congestion on fine cells",
+        "one memory per lattice cell", "memory placed at recall time", "link congestion on sub-cells",
         "gaps name a missing memory", "search walks the lattice", "neighbour similarity of memories",
         "shared words baseline for gaps", "paper style lattice demo",
     ],
@@ -88,21 +88,21 @@ function shuffle(list, rand)
     return out;
 }
 
-function topics()
+function texts()
 {
     const out = [];
 
     for (const [theme, list] of Object.entries(THEMES))
     {
-        for (const topic of list)
+        for (const text of list)
         {
-            out.push({ topic, themes: [theme] });
+            out.push({ text, themes: [theme] });
         }
     }
 
-    for (const [topic, themes] of BRIDGES)
+    for (const [text, themes] of BRIDGES)
     {
-        out.push({ topic, themes });
+        out.push({ text, themes });
     }
 
     return out;
@@ -111,19 +111,19 @@ function topics()
 function reset()
 {
     grid.clear();
-    edges.length = 0;
+    links.length = 0;
 }
 
-// a recall of a topic starts at the memory most like it; the first one at (0, 0)
-function start(topic)
+// a recall of a text starts at the memory most like it; the first one at (0, 0)
+function start(text)
 {
-    const w = grams(topic);
+    const w = pieces(text);
     let best = null;
     let bestSim = -1;
 
     for (const c of grid.values())
     {
-        const s = similar(w, c.grams);
+        const s = similar(w, c.pieces);
 
         if (s > bestSim)
         {
@@ -137,17 +137,17 @@ function start(topic)
 
 // the same recall and links, but the cell is a free one next to the start in any direction:
 // what is left when the "toward the alike" rule is dropped
-function placeAnywhere(from, topic, rand)
+function placeAnywhere(from, text, rand)
 {
     const angle = rand() * Math.PI * 2;
     const at = cell(from.x, from.y)
         ? nearestEmpty(from.x + SPACING * Math.cos(angle), from.y + SPACING * Math.sin(angle), from) : from;
 
-    return placeAt(from, at, topic);
+    return placeAt(from, at, text);
 }
 
 // the same links again, the cell anywhere in a square big enough for all
-function placeRandom(from, topic, rand, side)
+function placeRandom(from, text, rand, side)
 {
     let at;
 
@@ -156,15 +156,15 @@ function placeRandom(from, topic, rand, side)
         at = { x: Math.floor(rand() * side) - (side >> 1), y: Math.floor(rand() * side) - (side >> 1) };
     } while (cell(at.x, at.y));
 
-    return placeAt(from, at, topic);
+    return placeAt(from, at, text);
 }
 
-// put topic at `at`, linked as place() links: to the start and to the alike ones near it
-function placeAt(from, at, topic)
+// put text at `at`, linked as place() links: to the start and to the alike ones near it
+function placeAt(from, at, text)
 {
-    const found = recall(from, grams(topic));
+    const found = neighbours(from, pieces(text));
     const origin = cell(from.x, from.y);
-    const placed = put(at.x, at.y, topic);
+    const placed = put(at.x, at.y, text);
 
     if (origin)
     {
@@ -191,10 +191,10 @@ function build(order, how, rand)
 
     for (const t of order)
     {
-        const from = start(t.topic);
-        const c = how === "rule" ? place(from, t.topic)
-            : how === "anywhere" ? placeAnywhere(from, t.topic, rand)
-            : placeRandom(from, t.topic, rand, side);
+        const from = start(t.text);
+        const c = how === "rule" ? place(from, t.text)
+            : how === "anywhere" ? placeAnywhere(from, t.text, rand)
+            : placeRandom(from, t.text, rand, side);
 
         theme.set(c, t.themes);
     }
@@ -216,7 +216,7 @@ function neighbourSimilarity()
 
             if (n)
             {
-                sum += similar(c.grams, n.grams);
+                sum += similar(c.pieces, n.pieces);
                 pairs++;
             }
         }
@@ -225,11 +225,11 @@ function neighbourSimilarity()
     return pairs === 0 ? 0 : sum / pairs;
 }
 
-// claim 2: for each gap, the memories at the ends of the edges through it: the share of the
+// claim 2: for each gap, the memories at the ends of the links through it: the share of the
 // most common theme among them, and whether the word most of them share is one of that theme
 function gapReport(theme)
 {
-    const found = missing();
+    const found = namedGaps();
     let purity = 0;
     let named = 0;
 
@@ -257,12 +257,12 @@ function gapReport(theme)
 
         purity += count.get(top) / g.ends.size;
 
-        // a word at least two of the theme's topics carry
+        // a word at least two of the theme's texts carry
         const themeWords = new Map();
 
-        for (const topic of THEMES[top])
+        for (const text of THEMES[top])
         {
-            for (const w of words(topic))
+            for (const w of words(text))
             {
                 themeWords.set(w, (themeWords.get(w) || 0) + 1);
             }
@@ -289,7 +289,7 @@ function mean(list)
 // every placement on the same RUNS recall orders; the rule's last run is left on the grid
 function verify()
 {
-    const all = topics();
+    const all = texts();
     const result = {};
 
     for (const how of ["random", "anywhere", "rule"])
@@ -327,7 +327,7 @@ function verify()
 }
 
 // ---- experiment 2: does the lattice add anything over simpler ways to find what is missing?
-// The theme names never appear in the topics, and some words cross themes on purpose.
+// The theme names never appear in the texts, and some words cross themes on purpose.
 
 const THEMES2 = {
     "compiler": [
@@ -348,22 +348,22 @@ const THEMES2 = {
     ],
 };
 
-function topics2()
+function texts2()
 {
     const out = [];
 
     for (const [theme, list] of Object.entries(THEMES2))
     {
-        for (const topic of list)
+        for (const text of list)
         {
-            out.push({ topic, themes: [theme] });
+            out.push({ text, themes: [theme] });
         }
     }
 
     return out;
 }
 
-// sessions: a theme at a time, two to four of its topics in a row, as one thinks of a thing
+// sessions: a theme at a time, two to four of its texts in a row, as one thinks of a thing
 function sessions(all, rand)
 {
     const left = new Map();
@@ -410,9 +410,9 @@ function build2(order)
 
     for (const t of order)
     {
-        const from = t.session && last ? { x: last.x, y: last.y } : start(t.topic);
+        const from = t.session && last ? { x: last.x, y: last.y } : start(t.text);
 
-        last = place(from, t.topic);
+        last = place(from, t.text);
         theme.set(last, t.themes);
     }
 
@@ -422,7 +422,7 @@ function build2(order)
 // what each method says is missing: { members: Set of memories, name: [words] }
 function proposeLattice()
 {
-    return missing().map(g => ({ members: g.ends, name: g.name }));
+    return namedGaps().map(g => ({ members: g.ends, name: g.name }));
 }
 
 // no lattice: every word two or more memories share is a missing memory named by it
@@ -446,7 +446,7 @@ function proposeGraph()
 {
     const near = new Map();
 
-    for (const [a, b] of edges)
+    for (const [a, b] of links)
     {
         near.set(a, (near.get(a) || new Set([a])).add(b));
         near.set(b, (near.get(b) || new Set([b])).add(a));
@@ -456,10 +456,10 @@ function proposeGraph()
 }
 
 // a proposal is good when three quarters of its memories are of one theme and its first
-// word is that theme's: in two or more of its topics and in more of them than of any other
+// word is that theme's: in two or more of its texts and in more of them than of any other
 function judge(proposals, theme, themes)
 {
-    const count = (t, w) => themes[t].filter(topic => words(topic).has(w)).length;
+    const count = (t, w) => themes[t].filter(text => words(text).has(w)).length;
     let good = 0;
     const found = new Set();
 
@@ -506,7 +506,7 @@ function judge(proposals, theme, themes)
 
 function verify2()
 {
-    const all = topics2();
+    const all = texts2();
     const result = {};
 
     for (const mode of ["random", "sessions"])
@@ -567,7 +567,7 @@ function wordsOf(rand, n)
 }
 
 // themes × per memories of three theme words and one word every theme uses
-function bigTopics(themes, per, rand)
+function bigTexts(themes, per, rand)
 {
     const all = wordsOf(rand, themes * 8 + 20);
     const common = all.slice(themes * 8);
@@ -582,7 +582,7 @@ function bigTopics(themes, per, rand)
             const w = shuffle(own, rand).slice(0, 3);
 
             w.push(common[Math.floor(rand() * common.length)]);
-            out.push({ topic: w.join(" "), themes: [String(t)], words: w });
+            out.push({ text: w.join(" "), themes: [String(t)], words: w });
         }
     }
 
@@ -594,22 +594,22 @@ function bigTopics(themes, per, rand)
 function verify3(themes, questions = 240)
 {
     const rand = random(4242 + themes);
-    const all = bigTopics(themes, 25, rand);
+    const all = bigTexts(themes, 25, rand);
 
     PUSH = true;
-    UNIT = 1;
+    SPLIT = 1;
     SPACING = 1;
     REACH = 2;
     PATIENCE = 60;
     build2(sessions(all, rand));
 
     const cells = [...grid.values()];
-    const themeOfTopic = new Map(all.map(x => [x.topic, x.themes[0]]));
+    const themeOfTopic = new Map(all.map(x => [x.text, x.themes[0]]));
     const byTheme = new Map();
 
     for (const c of cells)
     {
-        const t = themeOfTopic.get(c.topic);
+        const t = themeOfTopic.get(c.text);
 
         byTheme.set(t, (byTheme.get(t) || []).concat([c]));
     }
@@ -638,9 +638,9 @@ function verify3(themes, questions = 240)
             {
                 const list = byTheme.get(t);
                 const target = list[Math.floor(r2() * list.length)];
-                const query = shuffle(target.topic.split(" "), r2).slice(0, 2).join(" ");
-                const q = grams(query);
-                const want = similar(q, target.grams);
+                const query = shuffle(target.text.split(" "), r2).slice(0, 2).join(" ");
+                const q = pieces(query);
+                const want = similar(q, target.pieces);
                 let found;
 
                 if (how === "grep")
@@ -649,7 +649,7 @@ function verify3(themes, questions = 240)
 
                     for (const c of cells)
                     {
-                        const s = similar(q, c.grams);
+                        const s = similar(q, c.pieces);
 
                         if (!top || s > top.sim)
                         {

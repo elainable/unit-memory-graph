@@ -35,6 +35,9 @@
     .abstract { font-size: 16px; margin: 0 24px 24px; }
     .mono { font-family: "Courier New", monospace; font-size: 15px; }
     .params td:nth-child(2) { white-space: nowrap; }
+    .terms { margin: 8px 0 0; }
+    .terms td { text-align: left; vertical-align: top; padding: 3px 10px; }
+    .terms td:first-child { font-style: italic; white-space: nowrap; padding-left: 0; }
     .params td:last-child, .params th:last-child { text-align: left; }
     canvas { user-select: none; touch-action: none; }
 </style>
@@ -43,42 +46,62 @@
 <main>
 <button id="theme"></button>
 <h1>Unit Memory Graph</h1>
-<p class="sub">Placing memories on a lattice at recall time, and finding them down its layers</p>
+<p class="sub">Placing memories on a lattice at recall time, and finding them by descending its layers</p>
 
 <p class="abstract"><b>Abstract.</b> Each memory sits on one cell of a two-dimensional lattice and is placed
-when it is recalled, next to where the recall began and toward the memories most like it. Links between
-memories cross where a memory is missing. The lattice is stacked into layers of ever wider units, each named
-by every word of its memories; a search comes down from the top, keeping the units that have the query's
-words. On made-up memories it finds what grep finds every time reading 5.4% of 4,000 memories and 3.6% of
+when it is recalled, next to the cell it was recalled from and toward the memories most like it. Links between
+memories cross at gaps, where a memory is missing. The lattice is stacked into layers of blocks, each named by
+every word of its memories; a search descends from the top, keeping the blocks whose names have the query's
+words. On made-up memories it finds what grep finds every time, reading 5.4% of 4,000 memories and 3.6% of
 8,000. On 358 real memories it finds the intended one for 21 of 22 questions, as grep does, reading a quarter
 of them.</p>
 
-<h2>1&ensp;Model</h2>
+<h2>1&ensp;Terminology</h2>
+<table class="terms">
+    <tbody>
+        <tr><td>memory</td><td>a short text: what is remembered</td></tr>
+        <tr><td>cell</td><td>the place of one memory on the lattice, a point of &#8484;&sup2;; the <i>unit</i> of the name</td></tr>
+        <tr><td>lattice</td><td>all the cells</td></tr>
+        <tr><td>place</td><td>to put a new memory in a cell, from the cell it is recalled from</td></tr>
+        <tr><td>neighbours</td><td>the memories within <span class="mono">REACH</span> cells that placing reads</td></tr>
+        <tr><td>push</td><td>to free a taken cell by moving memories: <i>slide</i> along the shortest way to a free cell, or a whole <i>row</i> on</td></tr>
+        <tr><td>link</td><td>a straight segment between two memories, made when one is placed</td></tr>
+        <tr><td>sub-cell</td><td>one of the <span class="mono">SPLIT</span>&thinsp;&times;&thinsp;<span class="mono">SPLIT</span> parts of a cell; a memory sits on the middle one</td></tr>
+        <tr><td>gap</td><td>a free sub-cell where links of different memories cross: a memory not written yet</td></tr>
+        <tr><td>piece</td><td>three letters of a word padded with spaces; <i>parser</i> and <i>parsing</i> share some</td></tr>
+        <tr><td>sim</td><td>how alike two texts are: the Jaccard index of their pieces</td></tr>
+        <tr><td>layer</td><td>the lattice stacked up, one step of <i>y</i> each; layer 0 is the memories</td></tr>
+        <tr><td>block</td><td>a part of layer <i>k</i> &ge; 1, 2<sup><i>k</i></sup>&thinsp;&times;&thinsp;2<sup><i>k</i></sup> cells, holding 2&thinsp;&times;&thinsp;2 blocks of layer <i>k</i>&minus;1</td></tr>
+        <tr><td>name</td><td>every word of the memories in a block</td></tr>
+        <tr><td>descend</td><td>to search from the top layer down, keeping on each layer the blocks whose names have most of the query's words</td></tr>
+        <tr><td>beam</td><td><i>b</i>, the number of blocks kept on each layer</td></tr>
+        <tr><td>spread</td><td>the end of a search: activation passed between memories on cells side by side</td></tr>
+        <tr><td>reads</td><td>the names and memories a search compares with the query</td></tr>
+    </tbody>
+</table>
 
-<p><b>Lattice.</b> A memory <i>m</i> has a topic, the words of the topic, and its pieces: the three-letter
-pieces of each word padded with spaces, so <i>parser</i> and <i>parsing</i> share some. sim(<i>a</i>, <i>b</i>)
-is the Jaccard index of the pieces. Every memory is on its own cell <i>p</i>(<i>m</i>) &isin; &#8484;&sup2;.</p>
+<h2>2&ensp;Model</h2>
 
-<p><b>Placing.</b> A memory is placed when it is recalled from a cell <i>p</i>. The recall reads the memories
-<i>n</i> within <span class="mono">REACH</span> of <i>p</i> and goes in the direction
-<i>v</i> = &Sigma; sim(<i>m</i>, <i>n</i>)&thinsp;(<i>p<sub>n</sub></i> &minus; <i>p</i>). The new memory takes the
-cell next to <i>p</i> that way. If that cell is taken, the memories on the shortest way from it to the nearest free
-cell each move one step along it, as the hole of a sliding puzzle moves, so every moved memory stays next to where
-it was. It is linked to the memory at <i>p</i> and to the three most like it that the recall read.</p>
+<p><b>Lattice.</b> Every memory <i>m</i> is on its own cell <i>p</i>(<i>m</i>). Its words are the words of its text
+without filler words, and its pieces are the pieces of its words.</p>
 
-<p><b>Gaps.</b> Each cell is split into <i>u</i>&thinsp;&times;&thinsp;<i>u</i> fine cells and a memory sits on the
-middle one. A free fine cell where links from different memories cross is a <i>gap</i>: a memory not written
-yet, named by the words most of the memories at the ends of those links share.</p>
+<p><b>Placing.</b> A memory is placed from the cell <i>p</i> it is recalled from. Placing reads the neighbours
+<i>n</i> and goes in the direction <i>v</i> = &Sigma; sim(<i>m</i>, <i>n</i>)&thinsp;(<i>p<sub>n</sub></i> &minus; <i>p</i>);
+the new memory takes the cell next to <i>p</i> that way. If that cell is taken it is pushed free by sliding: the
+memories on the shortest way from it to the nearest free cell each move one cell along, as the hole of a sliding
+puzzle moves, so every moved memory stays next to where it was. The new memory is linked to the memory at
+<i>p</i> and to the three neighbours most like it.</p>
 
-<p><b>Layers.</b> The lattice is stacked up, one step of <i>y</i> each. A unit of layer <i>k</i> holds the
-2&thinsp;&times;&thinsp;2 units of layer <i>k</i>&minus;1 under it and is named by every word of its memories. The
-wider the unit, the more names, so a wide unit does not lose the small themes in it, nor the rare words that
-tell one memory from the rest.</p>
+<p><b>Gaps.</b> A gap is named by the words that most of the memories at the ends of the links through it
+share.</p>
+
+<p><b>Layers.</b> A block is named by every word of its memories. The wider the block, the more names, so a wide
+block does not lose the small themes in it, nor the rare words that tell one memory from the rest.</p>
 
 <figure>
     <canvas id="view" width="1440" height="1200"></canvas>
     <div class="controls">
-        <label>Unit <select id="unit"><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
+        <label>Split <select id="unit"><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
         <select id="set">
             <option value="elainable" selected>elainable, 72</option>
             <option value="40">made up, 1,000</option>
@@ -86,47 +109,48 @@ tell one memory from the rest.</p>
         </select>
         <button id="fill">Fill</button>
         <button id="clear">Clear</button>
-        <input id="topic" type="text" placeholder="Add a memory">
+        <input id="add" type="text" placeholder="Add a memory">
         <input id="query" type="text" placeholder="Search">
         <span id="picked"></span>
     </div>
     <div id="found" class="caption" style="text-align:left"></div>
     <figcaption><b>Figure 1.</b> The lattice, filled with memories about the projects of elainable, or with
-    1,000 or 4,000 made-up ones placed as in Table 3. Shading is the
-    number of links crossing a fine cell; dashed circles are gaps, named by the words around them. After a search,
-    the units it kept on the two lowest layers are outlined and its spread is drawn bold; what it found is in
-    yellow. Hover over a memory to read it. Click a cell to recall from it. Scroll to zoom, drag to move, double-click to see all.</figcaption>
+    1,000 or 4,000 made-up ones placed as in Table 3. Shading is the number of links crossing a sub-cell; dashed
+    circles are gaps, with their names. After a search, the blocks it kept on the two lowest layers are outlined
+    and its spread is drawn bold; what it found is in yellow. Hover over a memory to read it, click a cell to
+    place the next memory from it. Scroll to zoom, drag to move, double-click to see all.</figcaption>
 </figure>
 
 <figure>
     <canvas id="stack" width="1440" height="900"></canvas>
-    <figcaption><b>Figure 2.</b> The layers of Figure 1. Shading is how many memories a unit holds. After a
-    search, the units it kept are outlined and its way down is drawn between the layers. Drag to turn,
+    <figcaption><b>Figure 2.</b> The layers of Figure 1. Shading is how many memories a block holds. After a
+    search, the blocks it kept are outlined and its way down is drawn between the layers. Drag to turn,
     scroll to come closer, double-click to go back.</figcaption>
 </figure>
 
-<h2>2&ensp;Search</h2>
+<h2>3&ensp;Search</h2>
 
-<p><b>Spread.</b> At the bottom a search spreads activation. The memory it starts at has activation 1; a memory
-read passes <span class="mono">DECAY</span>&thinsp;&times;&thinsp;(0.2&thinsp;+&thinsp;sim) of its own to the memories on the
-cells around it, so the spread runs toward what is alike. Links are not followed: they are only for gaps. The most active memory
-is read next, and after <span class="mono">PATIENCE</span> reads with nothing more alike it stops.</p>
+<p><b>Descend.</b> A search reads the name of every block of the top layer and keeps the <i>b</i> that have most
+of the query's words; then it reads the names of the blocks under those and keeps <i>b</i> again, down to the
+bottom. Words are compared as they are; pieces only break ties, since a wide name holds pieces of almost any
+word.</p>
 
-<p><b>Down.</b> A search looks at every unit of the top layer and keeps the <i>b</i> that have most of the
-query's words; then it looks at the units under those and keeps <i>b</i> again, down to the bottom. It starts
-the spread at the memory most like the query among the kept units. Units are chosen by words as they are;
-pieces only break ties, since a wide name holds pieces of almost any word.</p>
+<p><b>Spread.</b> The spread starts at the memory most like the query among the kept blocks, with activation 1.
+A memory read passes <span class="mono">DECAY</span>&thinsp;&times;&thinsp;(0.2&thinsp;+&thinsp;sim) of its own to the
+memories on the cells around it, so the spread runs toward what is alike. The most active memory is read next,
+and after <span class="mono">PATIENCE</span> reads with nothing more alike it stops. Links are not followed; they
+are only for gaps.</p>
 
-<h2>3&ensp;Experiments</h2>
+<h2>4&ensp;Experiments</h2>
 
 <p><b>Placing and gaps.</b> The memories of Figure 1 belong to seven hidden themes, one for each project; no
-memory names its own project, so each project is a memory that is missing. Each placement is run over sixty
-recall orders. A recall starts at the memory most similar to the topic. The claims: similar memories end up
-in neighbouring cells, and gaps lie among memories of one theme and are named by it.</p>
+memory names its own project, so each project is a memory that is missing. Each way of placing is run over
+sixty orders; each memory is placed from the memory most like it. The claims: similar memories end up in cells
+side by side, and gaps lie among memories of one theme and are named by it.</p>
 
-<p><b>Against simpler methods.</b> A second set of thirty-two topics leaves the theme names out and lets some
-words cross themes. Gaps are compared with two methods that need no lattice: every word two or more memories
-share (<i>words</i>), and every memory linked to three or more others with them (<i>links</i>).</p>
+<p><b>Against simpler methods.</b> A second set of thirty-two memories leaves the theme names out and lets some
+words cross themes. Gaps are compared with two ways that need no lattice: every word two or more memories
+share (<i>words</i>), and every memory linked to three or more others, with them (<i>links</i>).</p>
 
 <div class="controls" style="justify-content:center">
     <button id="verify">Run experiments 1 and 2</button>
@@ -134,9 +158,9 @@ share (<i>words</i>), and every memory linked to three or more others with them 
 <div id="results"><p><i>Run to fill Table 1.</i></p></div>
 <div id="results2"><p><i>Run to fill Table 2.</i></p></div>
 
-<p><b>Against grep.</b> Grep reads every memory and finds the most similar one every time. The search is run on
-made-up memories, twenty-five to a theme and each of three theme words and one shared word of five to seven
-random letters, placed in sessions; a question is two words of one of them.</p>
+<p><b>Against grep.</b> Grep reads every memory and finds the most similar one every time. Descending is run on
+made-up memories, twenty-five to a theme, each of three theme words and one shared word of five to seven random
+letters, placed in sessions; a question is two words of one of them.</p>
 <div class="controls" style="justify-content:center">
     <button id="scale1">1,000 memories</button>
     <button id="scale4">4,000 memories</button>
@@ -144,55 +168,54 @@ random letters, placed in sessions; a question is two words of one of them.</p>
 </div>
 <div id="results3"><p><i>Run to fill Table 3. 4,000 memories take several seconds, 8,000 about a minute.</i></p></div>
 
-<h2>4&ensp;What was learned</h2>
+<h2>5&ensp;What was learned</h2>
 <ol>
-    <li>Placing at recall toward the similar puts similar memories side by side, against placing next to the
-    recall in any direction or anywhere (Table 1).</li>
+    <li>Placing toward the similar puts similar memories side by side, against placing next to the cell recalled
+    from in any direction, or anywhere (Table 1).</li>
     <li>Pushing a whole row on, as into an array, keeps themes together (83% of the memories beside one share
-    its theme with 1,000) only because the lattice grows into one line: 998 by 3 cells. Sliding along the
-    shortest way keeps it two-dimensional (45 by 37), but themes mix: 31% with 1,000 and 24% with 4,000.
-    Keeping a theme together in two dimensions is not solved.</li>
-    <li>Storing a memory next to the one most like it, found by reading every memory or by the layers, mixes
-    themes more than going on from the memory placed last (34% against 40% with 1,000): a memory put into the
-    middle of a theme pushes its members out into the themes around. Where a memory goes matters less than
-    how the others make room.</li>
-    <li>Gaps lie between themes, not inside them: inside a theme the links are short and cross no free cell.
-    They name the bridges between themes. As the only ways between groups they found fewer themes than
-    reading the name of every group, and alone they do not beat counting shared words (Table 2).</li>
-    <li>A wide unit needs as many names as it has themes, and its rare words too. With one name a unit loses
-    the small themes in it; naming it only by words two of its memories share loses words like
-    <i>Fedora</i> that one memory alone has, and with them 2&ndash;12% of the answers.</li>
-    <li>Choosing units by words as they are finds the right theme 93&ndash;97% of the time; by pieces, a wide name
+    its theme with 1,000) only because the lattice grows into one line: 998 by 3 cells. Sliding keeps it
+    two-dimensional (45 by 37), but themes mix: 31% with 1,000 and 24% with 4,000. Keeping a theme together in
+    two dimensions is not solved.</li>
+    <li>Placing a memory from the memory most like it, found by reading every memory or by descending, mixes
+    themes more than placing it from the memory placed last (34% against 40% with 1,000): a memory put into the
+    middle of a theme pushes its members out into the themes around. Where a memory goes matters less than how
+    the others are pushed.</li>
+    <li>Gaps lie between themes, not inside them: inside a theme the links are short and cross no free sub-cell.
+    They name the bridges between themes. As the only ways between groups they found fewer themes than reading
+    the name of every group, and alone they do not beat counting shared words (Table 2).</li>
+    <li>A wide block needs as many names as it has themes, and its rare words too. With one name a block loses the
+    small themes in it; named only by words two of its memories share, it loses words like <i>Fedora</i> that
+    one memory alone has, and with them 2&ndash;12% of the answers.</li>
+    <li>Choosing blocks by words as they are finds the right theme 93&ndash;97% of the time; by pieces, a wide name
     holds some of every query.</li>
-    <li>The layers work as an index more than the placing does: named by every word, they find what grep finds
-    even where the themes are mixed on the lattice. This is the idea of the IR-tree (Cong and others, 2009),
-    which hangs the words of each region on a tree over space; here the space is the order things were
-    recalled in.</li>
+    <li>The layers work as an index more than placing does: named by every word, they find what grep finds even
+    where the themes are mixed on the lattice. This is the idea of the IR-tree (Cong and others, 2009), which
+    hangs the words of each region on a tree over space; here the space is the order things were recalled in.</li>
     <li>Starting from the last answer and climbing the layers read up to half less for a question about the same
-    theme, but stopped at the first unit near that had the words, which need not hold the best answer: it
-    found 80&ndash;88% where coming down from the top finds 98&ndash;100%. Coming down alone is kept.</li>
-    <li>On 358 facts from real memories and 22 real questions, grep and coming down from the top both find
-    21; the one both miss says the same thing in other words. Letters cannot find that.</li>
+    theme, but stopped at the first block near that had the words, which need not hold the best answer: it found
+    80&ndash;88% where descending from the top finds 98&ndash;100%. Descending alone is kept.</li>
+    <li>On 358 memories cut from real memory files and 22 real questions, grep and descending both find 21; the
+    one both miss says the same thing in other words. Pieces of letters cannot find that.</li>
 </ol>
-<p>Similarity here is pieces of letters: it is grep with some slack, and meaning beyond the letters is not
-found. The real memories are few; how far the reads fall for thousands of real ones is open.</p>
+<p>sim is pieces of letters: grep with some slack, and meaning beyond the letters is not found. The real
+memories are few; how far the reads fall for thousands of real ones is open.</p>
 
-<h2>5&ensp;Parameters</h2>
+<h2>6&ensp;Parameters</h2>
 <table class="params">
     <thead><tr><th>Name</th><th>Default</th><th>What it does</th></tr></thead>
     <tbody>
-        <tr><td class="mono">REACH</td><td>2</td><td>cells a recall reads around where it begins</td></tr>
+        <tr><td class="mono">REACH</td><td>2</td><td>cells around the cell recalled from that placing reads</td></tr>
         <tr><td class="mono">SPACING</td><td>1</td><td>how far a new memory goes when it does not push</td></tr>
-        <tr><td class="mono">PUSH</td><td>on</td><td>a taken cell is made free by pushing; off, the memory goes to the nearest free cell</td></tr>
-        <tr><td class="mono">PUSH_WAY</td><td>path</td><td>push along the shortest way to a free cell; <i>row</i> pushes a whole row on</td></tr>
+        <tr><td class="mono">PUSH</td><td>on</td><td>a taken cell is pushed free; off, the memory goes to the nearest free cell</td></tr>
+        <tr><td class="mono">PUSH_WAY</td><td>path</td><td><i>path</i> slides along the shortest way to a free cell; <i>row</i> pushes a whole row on</td></tr>
         <tr><td class="mono">MAX_PUSH</td><td>&infin;</td><td>longest row a <i>row</i> push may move</td></tr>
-        <tr><td class="mono">UNIT</td><td>1 (5 in Figure 1)</td><td>fine cells to a cell on a side, for gaps</td></tr>
+        <tr><td class="mono">SPLIT</td><td>1 (5 in Figure 1)</td><td>sub-cells to a cell on a side, for gaps</td></tr>
         <tr><td class="mono">DECAY</td><td>0.85</td><td>activation left after one step of the spread</td></tr>
         <tr><td class="mono">PATIENCE</td><td>30 (60 in Table 3)</td><td>reads with nothing more alike before the spread stops</td></tr>
-        <tr><td class="mono">BASE</td><td>2</td><td>units of a layer to a unit of the next, on a side</td></tr>
-        <tr><td class="mono">NAME_LEAST</td><td>1</td><td>memories of a unit that must share a word for it to name the unit</td></tr>
-        <tr><td><i>b</i></td><td>max(4, &radic;<i>n</i>&thinsp;/&thinsp;8)</td><td>units kept on each layer on the way down, for <i>n</i> memories</td></tr>
-        <tr><td>sim</td><td>Jaccard</td><td>of the three-letter pieces of the words, filler words left out</td></tr>
+        <tr><td class="mono">BASE</td><td>2</td><td>blocks of a layer to a block of the next, on a side</td></tr>
+        <tr><td class="mono">NAME_LEAST</td><td>1</td><td>memories of a block that must share a word for it to be in the name</td></tr>
+        <tr><td><i>b</i></td><td>max(4, &radic;<i>n</i>&thinsp;/&thinsp;8)</td><td>the beam, for <i>n</i> memories</td></tr>
+        <tr><td>sim</td><td>Jaccard</td><td>of the pieces, filler words left out</td></tr>
     </tbody>
 </table>
 </main>
@@ -252,11 +275,11 @@ let cache = { key: "" };
 
 function layout()
 {
-    const k = grid.size + ":" + edges.length + ":" + UNIT + ":" + BASE + ":" + [...grid.values()].slice(0, 3).map(c => c.x + "," + c.y).join(";");
+    const k = grid.size + ":" + links.length + ":" + SPLIT + ":" + BASE + ":" + [...grid.values()].slice(0, 3).map(c => c.x + "," + c.y).join(";");
 
     if (cache.key !== k)
     {
-        cache = { key: k, heat: congestion(), missing: missing(), layers: layers(6) };
+        cache = { key: k, heat: congestion(), gaps: namedGaps(), layers: layers(6) };
     }
 
     return cache;
@@ -283,13 +306,13 @@ function draw()
     g.fillStyle = css.getPropertyValue("--bg").trim();
     g.fillRect(0, 0, view.width, view.height);
 
-    // fine cells: UNIT of them to a unit
-    const fine = step / UNIT;
+    // sub-cells: SPLIT of them to a cell on a side
+    const fine = step / SPLIT;
 
     for (const [k, n] of heat)
     {
         const [x, y] = k.split(",").map(Number);
-        const [sx, sy] = screen(x / UNIT, y / UNIT);
+        const [sx, sy] = screen(x / SPLIT, y / SPLIT);
         // fainter on a crowded lattice, where it would hide the memories
         const a = (0.06 + 0.34 * n / most) * Math.min(1, step / 50);
 
@@ -303,7 +326,7 @@ function draw()
     g.globalAlpha = Math.min(0.7, step / 60);
     g.lineWidth = 1.5;
 
-    for (const [a, b] of edges)
+    for (const [a, b] of links)
     {
         g.beginPath();
         g.moveTo(...screen(a.x, a.y));
@@ -326,11 +349,11 @@ function draw()
         g.arc(sx, sy, Math.min(8, step / 5), 0, Math.PI * 2);
         g.fill();
 
-        // a label only when there is room for one; the whole topic is on hover
+        // a label only when there is room for one; the whole text is on hover
         if (step >= 140)
         {
             g.fillStyle = muted;
-            g.fillText(c.topic.split(" ").slice(0, step >= 260 ? 3 : 2).join(" "), sx, sy + 12);
+            g.fillText(c.text.split(" ").slice(0, step >= 260 ? 3 : 2).join(" "), sx, sy + 12);
         }
     }
 
@@ -338,13 +361,13 @@ function draw()
     g.lineWidth = 2;
     g.setLineDash([6, 5]);
 
-    // one gap is often a few fine cells with the same name: the name goes once, on the busiest,
+    // one gap is often a few sub-cells with the same name: the name goes once, on the busiest,
     // only where it does not cover a name already written, and at most eight
     const named = new Set();
     const boxes = [];
 
     // small on the screen, the gaps are only the shading
-    for (const m of step >= 24 ? layout().missing : [])
+    for (const m of step >= 24 ? layout().gaps : [])
     {
         const [sx, sy] = screen(m.x, m.y);
         const around = m.name.slice(0, 2).join(" ");
@@ -370,7 +393,7 @@ function draw()
 
     g.setLineDash([]);
 
-    // the units the search kept on the two lowest layers, where it came down to; the wider ones
+    // the blocks the search kept on the two lowest layers, where it came down to; the wider ones
     // are in Figure 2
     for (const t of lastSearch ? lastSearch.trace || [] : [])
     {
@@ -424,7 +447,7 @@ function draw()
                 g.font = "bold 26px Georgia, serif";
                 g.fillStyle = fg;
                 g.textBaseline = "bottom";
-                g.fillText(f.cell.topic, sx, sy - r - 4);
+                g.fillText(f.cell.text, sx, sy - r - 4);
                 g.textBaseline = "top";
             }
         });
@@ -501,7 +524,7 @@ addEventListener("mousemove", e =>
     }
 });
 
-// the topic of the memory under the pointer, as the canvas's tooltip
+// the text of the memory under the pointer, as the canvas's tooltip
 function hover(e)
 {
     if (e.target !== view)
@@ -512,7 +535,7 @@ function hover(e)
     const [lx, ly] = lattice(...pixel(e));
     const c = cell(Math.round(lx), Math.round(ly));
 
-    view.title = c && Math.hypot(lx - c.x, ly - c.y) < 0.35 ? c.topic : "";
+    view.title = c && Math.hypot(lx - c.x, ly - c.y) < 0.35 ? c.text : "";
 }
 
 addEventListener("mouseup", () =>
@@ -583,11 +606,11 @@ function drawStack()
         ball(c.x, 0, c.y);
     }
 
-    layered.forEach((units, i) =>
+    layered.forEach((blocks, i) =>
     {
         const side = BASE ** (i + 1);
 
-        for (const u of units)
+        for (const u of blocks)
         {
             for (const [x, y] of [[u.bx, u.by], [u.bx + 1, u.by], [u.bx, u.by + 1], [u.bx + 1, u.by + 1]])
             {
@@ -642,18 +665,18 @@ function drawStack()
         }
     }
 
-    layered.forEach((units, i) =>
+    layered.forEach((blocks, i) =>
     {
         const k = i + 1;
         const side = BASE ** k;
         let most = 1;
 
-        for (const u of units)
+        for (const u of blocks)
         {
             most = Math.max(most, u.cells.length);
         }
 
-        for (const u of units)
+        for (const u of blocks)
         {
             const on = kept.has(k + ":" + u.bx + "," + u.by);
 
@@ -702,7 +725,7 @@ function drawStack()
         return;
     }
 
-    // the way of the last search: up and down through the units it kept first, to where it spread
+    // the way of the last search: down through the blocks it kept first, to where it spread
     const way = [];
     const start = lastSearch.path.length ? lastSearch.path[0] : null;
 
@@ -814,21 +837,21 @@ view.addEventListener("click", e =>
 
     const c = cell(from.x, from.y);
 
-    document.getElementById("picked").textContent = c ? "recall from: " + c.topic : `recall from (${from.x}, ${from.y})`;
+    document.getElementById("picked").textContent = c ? "place from: " + c.text : `place from (${from.x}, ${from.y})`;
     draw();
 });
 
 function remember()
 {
-    const input = document.getElementById("topic");
-    const topic = input.value.trim();
+    const input = document.getElementById("add");
+    const text = input.value.trim();
 
-    if (topic.length === 0)
+    if (text.length === 0)
     {
         return;
     }
 
-    const placed = place(from, topic);
+    const placed = place(from, text);
 
     from = { x: placed.x, y: placed.y };
     input.value = "";
@@ -837,15 +860,15 @@ function remember()
 
 function spacing()
 {
-    UNIT = Number(document.getElementById("unit").value);
+    SPLIT = Number(document.getElementById("unit").value);
     SPACING = 1;
     REACH = 2;
 }
 
 const NAMES = {
     random: "Any free cell",
-    anywhere: "Next to the recall, random direction",
-    rule: "Next to the recall, toward similar (ours)",
+    anywhere: "Next to the cell placed from, any way",
+    rule: "Next to it, toward the similar (ours)",
 };
 
 function percent(x)
@@ -884,8 +907,8 @@ function experiment()
             <thead><tr><th>Placement</th><th>Neighbour sim.</th><th>Gaps</th><th>Purity</th><th>Named</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>
-        <p class="caption"><b>Table 1.</b> Means over ${RUNS} recall orders of ${topics().length} topics, unit ${UNIT},
-        spacing ${SPACING}. Gaps are fine cells. Purity: share of the most common theme among the memories around a
+        <p class="caption"><b>Table 1.</b> Means over ${RUNS} orders of ${texts().length} memories, split ${SPLIT},
+        spacing ${SPACING}. Gaps are counted in sub-cells. Purity: share of the most common theme among the memories around a
         gap. Named: share of gaps whose first shared word belongs to that theme.</p>
         <p>Claim 1 ${claim1 ? "holds" : "does not hold"}: neighbour similarity is
         ${r.rule.similarity.toFixed(3)} against ${r.anywhere.similarity.toFixed(3)} and ${r.random.similarity.toFixed(3)}.
@@ -919,7 +942,7 @@ function experiment()
             </thead>
             <tbody>${rows2}</tbody>
         </table>
-        <p class="caption"><b>Table 2.</b> Means over ${RUNS} orders of ${topics2().length} topics in four themes, unit ${UNIT},
+        <p class="caption"><b>Table 2.</b> Means over ${RUNS} orders of ${texts2().length} memories in four themes, split ${SPLIT},
         spacing ${SPACING}. Good: share of proposals that are good. Themes: themes with at least one good proposal.</p>
         <p>${best === "lattice" ? "Lattice gaps find the most themes." : `${METHODS[best]} find${best === "words" ? "" : "s"} the most themes; lattice gaps do not yet beat it.`}
         Sessions ${r2.sessions.lattice.themes > r2.random.lattice.themes ? "help" : "do not help"} the lattice
@@ -930,8 +953,8 @@ function experiment()
     draw();
 }
 
-// the memories of elainable placed by the rule in one recall order
-// the memories chosen: those of elainable in one recall order, or made-up ones placed in
+// the memories of elainable placed by the rule in one order
+// the memories chosen: those of elainable in one order, or made-up ones placed in
 // sessions as in Table 3. A made-up set gets a search to try from one of its memories
 function fill()
 {
@@ -944,7 +967,7 @@ function fill()
     {
         const rand = random(7);
 
-        build(shuffle(topics(), rand), "rule", rand);
+        build(shuffle(texts(), rand), "rule", rand);
         queryBox.placeholder = "Search";
     }
     else
@@ -952,11 +975,11 @@ function fill()
         const rand = random(4242 + Number(set));
 
         PUSH = true;
-        build2(sessions(bigTopics(Number(set), 25, rand), rand));
+        build2(sessions(bigTexts(Number(set), 25, rand), rand));
 
         const some = [...grid.values()][Math.floor(grid.size / 2)];
 
-        queryBox.placeholder = "Search, e.g. " + some.topic.split(" ").slice(0, 2).join(" ");
+        queryBox.placeholder = "Search, e.g. " + some.text.split(" ").slice(0, 2).join(" ");
     }
 
     from = { x: 0, y: 0 };
@@ -1031,7 +1054,7 @@ document.getElementById("clear").addEventListener("click", () =>
     document.getElementById("found").textContent = "";
     draw();
 });
-document.getElementById("topic").addEventListener("keydown", e => e.key === "Enter" && remember());
+document.getElementById("add").addEventListener("keydown", e => e.key === "Enter" && remember());
 
 function find()
 {
@@ -1050,7 +1073,7 @@ function find()
     stack = layout().layers;
     lastSearch = descend(stack, query, beamFor(grid.size));
 
-    const list = lastSearch.results.map(f => `${f.cell.topic} (${f.sim.toFixed(2)})`).join("; ");
+    const list = lastSearch.results.map(f => `${f.cell.text} (${f.sim.toFixed(2)})`).join("; ");
 
     out.innerHTML = `<b>Search.</b> Read ${lastSearch.read} names and memories for ${grid.size} memories, down
         ${stack.length} layer${stack.length === 1 ? "" : "s"}. ${list.length ? "Found: " + list + "." : "Nothing similar."}`;
