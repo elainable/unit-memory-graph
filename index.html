@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit Memory Graph</title>
+<style>
+    :root { --bg: #fff; --fg: #111; --muted: #555; --rule: #ccc; --input: #fff; --found: #f2c200; color-scheme: light; }
+    :root.dark { --bg: #141414; --fg: #e8e6e3; --muted: #a8a6a3; --rule: #444; --input: #1d1d1d; --found: #ffd84d; color-scheme: dark; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 Georgia, "Times New Roman", serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; position: relative; }
+    h1 { font-size: 28px; font-weight: normal; margin: 0 0 4px; text-align: center; }
+    .sub { text-align: center; font-style: italic; margin: 0 0 32px; }
+    h2 { font-size: 18px; margin: 32px 0 8px; }
+    figure { margin: 24px 0; }
+    canvas { display: block; width: 100%; border: 1px solid var(--rule); cursor: crosshair; }
+    #stack { cursor: grab; }
+    figcaption, .caption { font-size: 15px; margin-top: 8px; }
+    .controls { font: 14px/1.4 Georgia, serif; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px;
+        align-items: center; }
+    input[type=text], select, button { font: 14px Georgia, serif; padding: 2px 8px; color: var(--fg);
+        background: var(--input); border: 1px solid var(--rule); }
+    input[type=text] { width: 240px; }
+    button { cursor: pointer; }
+    #theme { position: absolute; top: 16px; right: 20px; border: none; background: none; color: var(--muted);
+        text-decoration: underline; padding: 0; }
+    table { border-collapse: collapse; margin: 16px auto 0; font-size: 15px; }
+    th, td { padding: 4px 12px; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { border-top: 2px solid var(--fg); border-bottom: 1px solid var(--fg); font-weight: normal; }
+    tbody tr:last-child td { border-bottom: 2px solid var(--fg); }
+    .caption { text-align: center; }
+    ol { padding-left: 22px; }
+    #picked { font-style: italic; }
+    .abstract { font-size: 16px; margin: 0 24px 24px; }
+    .mono { font-family: "Courier New", monospace; font-size: 15px; }
+    .params td:nth-child(2) { white-space: nowrap; }
+    .params td:last-child, .params th:last-child { text-align: left; }
+    canvas { user-select: none; touch-action: none; }
+</style>
+</head>
+<body>
+<main>
+<button id="theme"></button>
+<h1>Unit Memory Graph</h1>
+<p class="sub">Placing memories on a lattice at recall time, and finding them down its layers</p>
+
+<p class="abstract"><b>Abstract.</b> Each memory sits on one cell of a two-dimensional lattice and is placed
+when it is recalled, next to where the recall began and toward the memories most like it. Links between
+memories cross where a memory is missing. The lattice is stacked into layers of ever wider units, each named
+by every word of its memories; a search comes down from the top, keeping the units that have the query's
+words. On made-up memories it finds what grep finds every time reading 5.4% of 4,000 memories and 3.6% of
+8,000. On 358 real memories it finds the intended one for 21 of 22 questions, as grep does, reading a quarter
+of them.</p>
+
+<h2>1&ensp;Model</h2>
+
+<p><b>Lattice.</b> A memory <i>m</i> has a topic, the words of the topic, and its pieces: the three-letter
+pieces of each word padded with spaces, so <i>parser</i> and <i>parsing</i> share some. sim(<i>a</i>, <i>b</i>)
+is the Jaccard index of the pieces. Every memory is on its own cell <i>p</i>(<i>m</i>) &isin; &#8484;&sup2;.</p>
+
+<p><b>Placing.</b> A memory is placed when it is recalled from a cell <i>p</i>. The recall reads the memories
+<i>n</i> within <span class="mono">REACH</span> of <i>p</i> and goes in the direction
+<i>v</i> = &Sigma; sim(<i>m</i>, <i>n</i>)&thinsp;(<i>p<sub>n</sub></i> &minus; <i>p</i>). The new memory takes the
+cell next to <i>p</i> that way. If that cell is taken, the memories on the shortest way from it to the nearest free
+cell each move one step along it, as the hole of a sliding puzzle moves, so every moved memory stays next to where
+it was. It is linked to the memory at <i>p</i> and to the three most like it that the recall read.</p>
+
+<p><b>Gaps.</b> Each cell is split into <i>u</i>&thinsp;&times;&thinsp;<i>u</i> fine cells and a memory sits on the
+middle one. A free fine cell where links from different memories cross is a <i>gap</i>: a memory not written
+yet, named by the words most of the memories at the ends of those links share.</p>
+
+<p><b>Layers.</b> The lattice is stacked up, one step of <i>y</i> each. A unit of layer <i>k</i> holds the
+2&thinsp;&times;&thinsp;2 units of layer <i>k</i>&minus;1 under it and is named by every word of its memories. The
+wider the unit, the more names, so a wide unit does not lose the small themes in it, nor the rare words that
+tell one memory from the rest.</p>
+
+<figure>
+    <canvas id="view" width="1440" height="1200"></canvas>
+    <div class="controls">
+        <label>Unit <select id="unit"><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
+        <select id="set">
+            <option value="elainable" selected>elainable, 72</option>
+            <option value="40">made up, 1,000</option>
+            <option value="160">made up, 4,000</option>
+        </select>
+        <button id="fill">Fill</button>
+        <button id="clear">Clear</button>
+        <input id="topic" type="text" placeholder="Add a memory">
+        <input id="query" type="text" placeholder="Search">
+        <span id="picked"></span>
+    </div>
+    <div id="found" class="caption" style="text-align:left"></div>
+    <figcaption><b>Figure 1.</b> The lattice, filled with memories about the projects of elainable, or with
+    1,000 or 4,000 made-up ones placed as in Table 3. Shading is the
+    number of links crossing a fine cell; dashed circles are gaps, named by the words around them. After a search,
+    the units it kept on the two lowest layers are outlined and its spread is drawn bold; what it found is in
+    yellow. Hover over a memory to read it. Click a cell to recall from it. Scroll to zoom, drag to move, double-click to see all.</figcaption>
+</figure>
+
+<figure>
+    <canvas id="stack" width="1440" height="900"></canvas>
+    <figcaption><b>Figure 2.</b> The layers of Figure 1. Shading is how many memories a unit holds. After a
+    search, the units it kept are outlined and its way down is drawn between the layers. Drag to turn,
+    scroll to come closer, double-click to go back.</figcaption>
+</figure>
+
+<h2>2&ensp;Search</h2>
+
+<p><b>Spread.</b> At the bottom a search spreads activation. The memory it starts at has activation 1; a memory
+read passes <span class="mono">DECAY</span>&thinsp;&times;&thinsp;(0.2&thinsp;+&thinsp;sim) of its own to the memories on the
+cells around it, so the spread runs toward what is alike. Links are not followed: they are only for gaps. The most active memory
+is read next, and after <span class="mono">PATIENCE</span> reads with nothing more alike it stops.</p>
+
+<p><b>Down.</b> A search looks at every unit of the top layer and keeps the <i>b</i> that have most of the
+query's words; then it looks at the units under those and keeps <i>b</i> again, down to the bottom. It starts
+the spread at the memory most like the query among the kept units. Units are chosen by words as they are;
+pieces only break ties, since a wide name holds pieces of almost any word.</p>
+
+<h2>3&ensp;Experiments</h2>
+
+<p><b>Placing and gaps.</b> The memories of Figure 1 belong to seven hidden themes, one for each project; no
+memory names its own project, so each project is a memory that is missing. Each placement is run over sixty
+recall orders. A recall starts at the memory most similar to the topic. The claims: similar memories end up
+in neighbouring cells, and gaps lie among memories of one theme and are named by it.</p>
+
+<p><b>Against simpler methods.</b> A second set of thirty-two topics leaves the theme names out and lets some
+words cross themes. Gaps are compared with two methods that need no lattice: every word two or more memories
+share (<i>words</i>), and every memory linked to three or more others with them (<i>links</i>).</p>
+
+<div class="controls" style="justify-content:center">
+    <button id="verify">Run experiments 1 and 2</button>
+</div>
+<div id="results"><p><i>Run to fill Table 1.</i></p></div>
+<div id="results2"><p><i>Run to fill Table 2.</i></p></div>
+
+<p><b>Against grep.</b> Grep reads every memory and finds the most similar one every time. The search is run on
+made-up memories, twenty-five to a theme and each of three theme words and one shared word of five to seven
+random letters, placed in sessions; a question is two words of one of them.</p>
+<div class="controls" style="justify-content:center">
+    <button id="scale1">1,000 memories</button>
+    <button id="scale4">4,000 memories</button>
+    <button id="scale8">8,000 memories</button>
+</div>
+<div id="results3"><p><i>Run to fill Table 3. 4,000 memories take several seconds, 8,000 about a minute.</i></p></div>
+
+<h2>4&ensp;What was learned</h2>
+<ol>
+    <li>Placing at recall toward the similar puts similar memories side by side, against placing next to the
+    recall in any direction or anywhere (Table 1).</li>
+    <li>Pushing a whole row on, as into an array, keeps themes together (83% of the memories beside one share
+    its theme with 1,000) only because the lattice grows into one line: 998 by 3 cells. Sliding along the
+    shortest way keeps it two-dimensional (45 by 37), but themes mix: 31% with 1,000 and 24% with 4,000.
+    Keeping a theme together in two dimensions is not solved.</li>
+    <li>Storing a memory next to the one most like it, found by reading every memory or by the layers, mixes
+    themes more than going on from the memory placed last (34% against 40% with 1,000): a memory put into the
+    middle of a theme pushes its members out into the themes around. Where a memory goes matters less than
+    how the others make room.</li>
+    <li>Gaps lie between themes, not inside them: inside a theme the links are short and cross no free cell.
+    They name the bridges between themes. As the only ways between groups they found fewer themes than
+    reading the name of every group, and alone they do not beat counting shared words (Table 2).</li>
+    <li>A wide unit needs as many names as it has themes, and its rare words too. With one name a unit loses
+    the small themes in it; naming it only by words two of its memories share loses words like
+    <i>Fedora</i> that one memory alone has, and with them 2&ndash;12% of the answers.</li>
+    <li>Choosing units by words as they are finds the right theme 93&ndash;97% of the time; by pieces, a wide name
+    holds some of every query.</li>
+    <li>The layers work as an index more than the placing does: named by every word, they find what grep finds
+    even where the themes are mixed on the lattice. This is the idea of the IR-tree (Cong and others, 2009),
+    which hangs the words of each region on a tree over space; here the space is the order things were
+    recalled in.</li>
+    <li>Starting from the last answer and climbing the layers read up to half less for a question about the same
+    theme, but stopped at the first unit near that had the words, which need not hold the best answer: it
+    found 80&ndash;88% where coming down from the top finds 98&ndash;100%. Coming down alone is kept.</li>
+    <li>On 358 facts from real memories and 22 real questions, grep and coming down from the top both find
+    21; the one both miss says the same thing in other words. Letters cannot find that.</li>
+</ol>
+<p>Similarity here is pieces of letters: it is grep with some slack, and meaning beyond the letters is not
+found. The real memories are few; how far the reads fall for thousands of real ones is open.</p>
+
+<h2>5&ensp;Parameters</h2>
+<table class="params">
+    <thead><tr><th>Name</th><th>Default</th><th>What it does</th></tr></thead>
+    <tbody>
+        <tr><td class="mono">REACH</td><td>2</td><td>cells a recall reads around where it begins</td></tr>
+        <tr><td class="mono">SPACING</td><td>1</td><td>how far a new memory goes when it does not push</td></tr>
+        <tr><td class="mono">PUSH</td><td>on</td><td>a taken cell is made free by pushing; off, the memory goes to the nearest free cell</td></tr>
+        <tr><td class="mono">PUSH_WAY</td><td>path</td><td>push along the shortest way to a free cell; <i>row</i> pushes a whole row on</td></tr>
+        <tr><td class="mono">MAX_PUSH</td><td>&infin;</td><td>longest row a <i>row</i> push may move</td></tr>
+        <tr><td class="mono">UNIT</td><td>1 (5 in Figure 1)</td><td>fine cells to a cell on a side, for gaps</td></tr>
+        <tr><td class="mono">DECAY</td><td>0.85</td><td>activation left after one step of the spread</td></tr>
+        <tr><td class="mono">PATIENCE</td><td>30 (60 in Table 3)</td><td>reads with nothing more alike before the spread stops</td></tr>
+        <tr><td class="mono">BASE</td><td>2</td><td>units of a layer to a unit of the next, on a side</td></tr>
+        <tr><td class="mono">NAME_LEAST</td><td>1</td><td>memories of a unit that must share a word for it to name the unit</td></tr>
+        <tr><td><i>b</i></td><td>max(4, &radic;<i>n</i>&thinsp;/&thinsp;8)</td><td>units kept on each layer on the way down, for <i>n</i> memories</td></tr>
+        <tr><td>sim</td><td>Jaccard</td><td>of the three-letter pieces of the words, filler words left out</td></tr>
+    </tbody>
+</table>
+</main>
+
+<script src="umg.js"></script>
+<script src="verify.js"></script>
+<script>
+const view = document.getElementById("view");
+const g = view.getContext("2d");
+let from = { x: 0, y: 0 };
+let lastSearch = null;
+let stack = [];
+
+// the lattice is fitted to the canvas around what is on it; (0, 0) in the middle when empty
+let fit = { step: 80, cx: 0, cy: 0 };
+
+function fitView()
+{
+    let minX = from.x, maxX = from.x, minY = from.y, maxY = from.y;
+
+    for (const c of grid.values())
+    {
+        minX = Math.min(minX, c.x);
+        maxX = Math.max(maxX, c.x);
+        minY = Math.min(minY, c.y);
+        maxY = Math.max(maxY, c.y);
+    }
+
+    const step = Math.min(view.width / (maxX - minX + 2), view.height / (maxY - minY + 2), 160);
+
+    fit = { step, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+}
+
+// on top of the fit, the reader's zoom and pan (canvas pixels)
+let zoom = 1;
+let panX = 0;
+let panY = 0;
+
+function screen(x, y)
+{
+    const step = fit.step * zoom;
+
+    return [view.width / 2 + panX + (x - fit.cx) * step, view.height / 2 + panY + (y - fit.cy) * step];
+}
+
+// the lattice point under canvas pixel (px, py)
+function lattice(px, py)
+{
+    const step = fit.step * zoom;
+
+    return [(px - view.width / 2 - panX) / step + fit.cx, (py - view.height / 2 - panY) / step + fit.cy];
+}
+
+// what depends only on where the memories are and how they are linked: counted again only when
+// that changes, not on every zoom or move
+let cache = { key: "" };
+
+function layout()
+{
+    const k = grid.size + ":" + edges.length + ":" + UNIT + ":" + BASE + ":" + [...grid.values()].slice(0, 3).map(c => c.x + "," + c.y).join(";");
+
+    if (cache.key !== k)
+    {
+        cache = { key: k, heat: congestion(), missing: missing(), layers: layers(6) };
+    }
+
+    return cache;
+}
+
+function draw()
+{
+    fitView();
+
+    const heat = layout().heat;
+    const step = fit.step * zoom;
+    let most = 1;
+
+    for (const n of heat.values())
+    {
+        most = Math.max(most, n);
+    }
+
+    const css = getComputedStyle(document.documentElement);
+    const fg = css.getPropertyValue("--fg").trim();
+    const muted = css.getPropertyValue("--muted").trim();
+    const dark = document.documentElement.classList.contains("dark");
+
+    g.fillStyle = css.getPropertyValue("--bg").trim();
+    g.fillRect(0, 0, view.width, view.height);
+
+    // fine cells: UNIT of them to a unit
+    const fine = step / UNIT;
+
+    for (const [k, n] of heat)
+    {
+        const [x, y] = k.split(",").map(Number);
+        const [sx, sy] = screen(x / UNIT, y / UNIT);
+        // fainter on a crowded lattice, where it would hide the memories
+        const a = (0.06 + 0.34 * n / most) * Math.min(1, step / 50);
+
+        // light on dark reads stronger than dark on light: half as much of it
+        g.fillStyle = dark ? `rgba(255, 255, 255, ${a / 2})` : `rgba(0, 0, 0, ${a})`;
+        g.fillRect(sx - fine / 2, sy - fine / 2, fine, fine);
+    }
+
+    g.strokeStyle = muted;
+    // many links on a small lattice would cover it: the smaller the cells, the fainter
+    g.globalAlpha = Math.min(0.7, step / 60);
+    g.lineWidth = 1.5;
+
+    for (const [a, b] of edges)
+    {
+        g.beginPath();
+        g.moveTo(...screen(a.x, a.y));
+        g.lineTo(...screen(b.x, b.y));
+        g.stroke();
+    }
+
+    g.globalAlpha = 1;
+
+    g.font = "24px Georgia, serif";
+    g.textAlign = "center";
+    g.textBaseline = "top";
+
+    for (const c of grid.values())
+    {
+        const [sx, sy] = screen(c.x, c.y);
+
+        g.fillStyle = fg;
+        g.beginPath();
+        g.arc(sx, sy, Math.min(8, step / 5), 0, Math.PI * 2);
+        g.fill();
+
+        // a label only when there is room for one; the whole topic is on hover
+        if (step >= 140)
+        {
+            g.fillStyle = muted;
+            g.fillText(c.topic.split(" ").slice(0, step >= 260 ? 3 : 2).join(" "), sx, sy + 12);
+        }
+    }
+
+    g.font = "italic bold 28px Georgia, serif";
+    g.lineWidth = 2;
+    g.setLineDash([6, 5]);
+
+    // one gap is often a few fine cells with the same name: the name goes once, on the busiest,
+    // only where it does not cover a name already written, and at most eight
+    const named = new Set();
+    const boxes = [];
+
+    // small on the screen, the gaps are only the shading
+    for (const m of step >= 24 ? layout().missing : [])
+    {
+        const [sx, sy] = screen(m.x, m.y);
+        const around = m.name.slice(0, 2).join(" ");
+
+        g.strokeStyle = fg;
+        g.beginPath();
+        g.arc(sx, sy, 7, 0, Math.PI * 2);
+        g.stroke();
+
+        const text = around || "?";
+        const w = g.measureText(text).width;
+        const box = [sx - w / 2 - 6, sy + 10, sx + w / 2 + 6, sy + 44];
+        const covers = boxes.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3]);
+
+        if (!named.has(around) && named.size < 8 && !covers)
+        {
+            named.add(around);
+            boxes.push(box);
+            g.fillStyle = fg;
+            g.fillText(text, sx, sy + 12);
+        }
+    }
+
+    g.setLineDash([]);
+
+    // the units the search kept on the two lowest layers, where it came down to; the wider ones
+    // are in Figure 2
+    for (const t of lastSearch ? lastSearch.trace || [] : [])
+    {
+        for (const u of t.kept)
+        {
+            if (u.bx === undefined || u.k > 2)
+            {
+                continue;
+            }
+
+            const side = BASE ** u.k;
+            const [x0, y0] = screen(u.bx * side - 0.5, u.by * side - 0.5);
+            const [x1, y1] = screen((u.bx + 1) * side - 0.5, (u.by + 1) * side - 0.5);
+
+            g.strokeStyle = fg;
+            g.lineWidth = Math.max(1, 4 - u.k);
+            g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        }
+    }
+
+    g.setLineDash([]);
+
+    if (lastSearch)
+    {
+        g.strokeStyle = fg;
+        g.lineWidth = 5;
+        g.beginPath();
+
+        lastSearch.path.forEach((c, i) => i === 0 ? g.moveTo(...screen(c.x, c.y)) : g.lineTo(...screen(c.x, c.y)));
+        g.stroke();
+        g.lineWidth = 3;
+
+        // what it found, in the found colour: the best large and named, the rest smaller
+        const found = getComputedStyle(document.documentElement).getPropertyValue("--found").trim();
+
+        lastSearch.results.forEach((f, i) =>
+        {
+            const [sx, sy] = screen(f.cell.x, f.cell.y);
+            const r = i === 0 ? 18 : 11;
+
+            g.fillStyle = found;
+            g.strokeStyle = fg;
+            g.lineWidth = 2;
+            g.beginPath();
+            g.arc(sx, sy, r, 0, Math.PI * 2);
+            g.fill();
+            g.stroke();
+
+            if (i === 0)
+            {
+                g.font = "bold 26px Georgia, serif";
+                g.fillStyle = fg;
+                g.textBaseline = "bottom";
+                g.fillText(f.cell.topic, sx, sy - r - 4);
+                g.textBaseline = "top";
+            }
+        });
+    }
+
+    const [fx, fy] = screen(from.x, from.y);
+
+    g.strokeStyle = fg;
+    g.lineWidth = 1;
+    g.strokeRect(fx - step / 2, fy - step / 2, step, step);
+
+    drawStack();
+}
+
+// the wheel zooms about the pointer, a drag moves, a double click goes back to the fit
+let drag = null;
+
+function pixel(e)
+{
+    const scale = view.width / view.clientWidth;
+
+    return [e.offsetX * scale, e.offsetY * scale];
+}
+
+view.addEventListener("wheel", e =>
+{
+    e.preventDefault();
+
+    const [px, py] = pixel(e);
+    const [wx, wy] = lattice(px, py);
+
+    zoom = Math.min(20, Math.max(0.5, zoom * Math.exp(-e.deltaY * 0.0015)));
+
+    const step = fit.step * zoom;
+
+    panX = px - view.width / 2 - (wx - fit.cx) * step;
+    panY = py - view.height / 2 - (wy - fit.cy) * step;
+    draw();
+}, { passive: false });
+
+view.addEventListener("mousedown", e =>
+{
+    e.preventDefault();
+
+    const [px, py] = pixel(e);
+
+    drag = { px, py, panX, panY, moved: false };
+});
+
+addEventListener("mousemove", e =>
+{
+    if (!drag || e.buttons === 0)
+    {
+        hover(e);
+
+        return;
+    }
+
+    const scale = view.width / view.clientWidth;
+    const dx = (e.clientX - view.getBoundingClientRect().left) * scale - drag.px;
+    const dy = (e.clientY - view.getBoundingClientRect().top) * scale - drag.py;
+
+    if (Math.hypot(dx, dy) > 6)
+    {
+        drag.moved = true;
+        view.style.cursor = "grabbing";
+    }
+
+    if (drag.moved)
+    {
+        panX = drag.panX + dx;
+        panY = drag.panY + dy;
+        draw();
+    }
+});
+
+// the topic of the memory under the pointer, as the canvas's tooltip
+function hover(e)
+{
+    if (e.target !== view)
+    {
+        return;
+    }
+
+    const [lx, ly] = lattice(...pixel(e));
+    const c = cell(Math.round(lx), Math.round(ly));
+
+    view.title = c && Math.hypot(lx - c.x, ly - c.y) < 0.35 ? c.topic : "";
+}
+
+addEventListener("mouseup", () =>
+{
+    view.style.cursor = "";
+    setTimeout(() => drag = null, 0);
+});
+
+view.addEventListener("dblclick", () =>
+{
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    draw();
+});
+
+// Figure 2: the layers in 3D. Lattice point (x, y) of layer k is at (x, k × lift, y); the
+// camera turns about the middle (drag), comes closer (wheel) and goes back (double click)
+const stackView = document.getElementById("stack");
+const sg = stackView.getContext("2d");
+let camera = { yaw: 0.7, pitch: 0.55, near: 1 };
+
+function drawStack()
+{
+    const css = getComputedStyle(document.documentElement);
+    const fg = css.getPropertyValue("--fg").trim();
+    const muted = css.getPropertyValue("--muted").trim();
+    const dark = document.documentElement.classList.contains("dark");
+    const ink = alpha => dark ? `rgba(255, 255, 255, ${alpha})` : `rgba(0, 0, 0, ${alpha})`;
+    const layered = layout().layers;
+    const cells = [...grid.values()];
+    const W = stackView.width;
+    const H = stackView.height;
+
+    sg.fillStyle = css.getPropertyValue("--bg").trim();
+    sg.fillRect(0, 0, W, H);
+
+    if (cells.length === 0)
+    {
+        return;
+    }
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+    for (const c of cells)
+    {
+        minX = Math.min(minX, c.x);
+        maxX = Math.max(maxX, c.x);
+        minY = Math.min(minY, c.y);
+        maxY = Math.max(maxY, c.y);
+    }
+
+    const span = Math.max(maxX - minX, maxY - minY) + 1;
+    const lift = span * 0.3;
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const cz = layered.length * lift / 2;
+    const away = span * 3;
+
+    // the size comes from the ball around every tile, which does not change as the camera turns,
+    // so turning does not make the layers grow and shrink
+    let radius = 1;
+
+    const ball = (x, k, y) => radius = Math.max(radius, Math.hypot(x - cx, k * lift - cz, y - cy));
+
+    for (const c of cells)
+    {
+        ball(c.x, 0, c.y);
+    }
+
+    layered.forEach((units, i) =>
+    {
+        const side = BASE ** (i + 1);
+
+        for (const u of units)
+        {
+            for (const [x, y] of [[u.bx, u.by], [u.bx + 1, u.by], [u.bx, u.by + 1], [u.bx + 1, u.by + 1]])
+            {
+                ball(x * side - 0.5, i + 1, y * side - 0.5);
+            }
+        }
+    });
+
+    const scale = Math.min(W - 200, H) / 2 / radius * 0.95 * camera.near;
+
+    // world to the canvas: turn, tilt, then perspective; also the depth, far is larger
+    function project(x, k, y)
+    {
+        const X = x - cx;
+        const Y = k * lift - cz;
+        const Z = y - cy;
+        const x1 = X * Math.cos(camera.yaw) - Z * Math.sin(camera.yaw);
+        const z1 = X * Math.sin(camera.yaw) + Z * Math.cos(camera.yaw);
+        const y2 = Y * Math.cos(camera.pitch) - z1 * Math.sin(camera.pitch);
+        const z2 = Y * Math.sin(camera.pitch) + z1 * Math.cos(camera.pitch);
+        const p = away / (away + z2);
+
+        return [W / 2 + 100 + x1 * p * scale, H / 2 - y2 * p * scale, z2];
+    }
+
+    // every flat tile, drawn far to near
+    const tiles = [];
+
+    function tile(x0, y0, x1, y1, k, fill, stroke, width = 1)
+    {
+        const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => project(x, k, y));
+        const depth = corners.reduce((d, c) => d + c[2], 0) / 4;
+
+        tiles.push({ corners, depth, fill, stroke, width });
+    }
+
+    for (const c of cells)
+    {
+        tile(c.x - 0.4, c.y - 0.4, c.x + 0.4, c.y + 0.4, 0, ink(0.55));
+    }
+
+    const kept = new Set();
+
+    for (const t of lastSearch && lastSearch.trace ? lastSearch.trace : [])
+    {
+        for (const u of t.kept)
+        {
+            if (u.bx !== undefined)
+            {
+                kept.add(u.k + ":" + u.bx + "," + u.by);
+            }
+        }
+    }
+
+    layered.forEach((units, i) =>
+    {
+        const k = i + 1;
+        const side = BASE ** k;
+        let most = 1;
+
+        for (const u of units)
+        {
+            most = Math.max(most, u.cells.length);
+        }
+
+        for (const u of units)
+        {
+            const on = kept.has(k + ":" + u.bx + "," + u.by);
+
+            tile(u.bx * side - 0.5, u.by * side - 0.5, (u.bx + 1) * side - 0.5, (u.by + 1) * side - 0.5, k,
+                ink(0.04 + 0.22 * u.cells.length / most), on ? fg : ink(0.3), on ? 3 : 1);
+        }
+    });
+
+    tiles.sort((a, b) => b.depth - a.depth);
+
+    for (const t of tiles)
+    {
+        sg.beginPath();
+        t.corners.forEach(([x, y], i) => i === 0 ? sg.moveTo(x, y) : sg.lineTo(x, y));
+        sg.closePath();
+
+        if (t.fill)
+        {
+            sg.fillStyle = t.fill;
+            sg.fill();
+        }
+
+        if (t.stroke)
+        {
+            sg.strokeStyle = t.stroke;
+            sg.lineWidth = t.width;
+            sg.stroke();
+        }
+    }
+
+    // the names of the layers, at the corner of each nearest the reader
+    sg.font = "italic 24px Georgia, serif";
+    sg.fillStyle = muted;
+    sg.textAlign = "right";
+
+    for (let k = 0; k <= layered.length; k++)
+    {
+        const corners = [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]].map(([x, y]) => project(x, k, y));
+        const left = corners.reduce((m, c) => c[0] < m[0] ? c : m);
+
+        sg.fillText(k === 0 ? "memories" : "layer " + k, left[0] - 12, left[1]);
+    }
+
+    if (!lastSearch || !lastSearch.trace)
+    {
+        return;
+    }
+
+    // the way of the last search: up and down through the units it kept first, to where it spread
+    const way = [];
+    const start = lastSearch.path.length ? lastSearch.path[0] : null;
+
+    if (lastSearch.trace.length && lastSearch.trace[0].up && lastSearch.path.length)
+    {
+        const first = cell(from.x, from.y);
+
+        if (first)
+        {
+            way.push(project(first.x, 0, first.y));
+        }
+    }
+
+    for (const t of lastSearch.trace)
+    {
+        const u = t.kept[0];
+
+        if (u && u.bx !== undefined)
+        {
+            const side = BASE ** u.k;
+
+            way.push(project((u.bx + 0.5) * side - 0.5, u.k, (u.by + 0.5) * side - 0.5));
+        }
+    }
+
+    if (start)
+    {
+        way.push(project(start.x, 0, start.y));
+    }
+
+    sg.strokeStyle = fg;
+    sg.lineWidth = 3;
+    sg.beginPath();
+    way.forEach(([x, y], i) => i === 0 ? sg.moveTo(x, y) : sg.lineTo(x, y));
+    sg.stroke();
+
+    // what it found, in the found colour, the best largest
+    const found = css.getPropertyValue("--found").trim();
+
+    lastSearch.results.forEach((f, i) =>
+    {
+        const [x, y] = project(f.cell.x, 0, f.cell.y);
+
+        sg.fillStyle = found;
+        sg.strokeStyle = fg;
+        sg.lineWidth = 2;
+        sg.beginPath();
+        sg.arc(x, y, i === 0 ? 13 : 8, 0, Math.PI * 2);
+        sg.fill();
+        sg.stroke();
+    });
+}
+
+// the pointer is kept while it turns, so it may leave the canvas without letting go
+let turning = null;
+
+stackView.addEventListener("pointerdown", e =>
+{
+    e.preventDefault();
+    stackView.setPointerCapture(e.pointerId);
+    turning = { x: e.clientX, y: e.clientY, yaw: camera.yaw, pitch: camera.pitch };
+    stackView.style.cursor = "grabbing";
+});
+
+stackView.addEventListener("pointermove", e =>
+{
+    if (!turning)
+    {
+        return;
+    }
+
+    camera.yaw = turning.yaw + (e.clientX - turning.x) * 0.008;
+    camera.pitch = Math.max(0.05, Math.min(1.45, turning.pitch + (e.clientY - turning.y) * 0.008));
+    drawStack();
+});
+
+for (const end of ["pointerup", "pointercancel"])
+{
+    stackView.addEventListener(end, () =>
+    {
+        turning = null;
+        stackView.style.cursor = "";
+    });
+}
+
+stackView.addEventListener("wheel", e =>
+{
+    e.preventDefault();
+    camera.near = Math.min(6, Math.max(0.3, camera.near * Math.exp(-e.deltaY * 0.0015)));
+    drawStack();
+}, { passive: false });
+
+stackView.addEventListener("dblclick", () =>
+{
+    camera = { yaw: 0.7, pitch: 0.55, near: 1 };
+    drawStack();
+});
+
+view.addEventListener("click", e =>
+{
+    if (drag && drag.moved)
+    {
+        return;
+    }
+
+    const [lx, ly] = lattice(...pixel(e));
+
+    from = { x: Math.round(lx), y: Math.round(ly) };
+
+    const c = cell(from.x, from.y);
+
+    document.getElementById("picked").textContent = c ? "recall from: " + c.topic : `recall from (${from.x}, ${from.y})`;
+    draw();
+});
+
+function remember()
+{
+    const input = document.getElementById("topic");
+    const topic = input.value.trim();
+
+    if (topic.length === 0)
+    {
+        return;
+    }
+
+    const placed = place(from, topic);
+
+    from = { x: placed.x, y: placed.y };
+    input.value = "";
+    draw();
+}
+
+function spacing()
+{
+    UNIT = Number(document.getElementById("unit").value);
+    SPACING = 1;
+    REACH = 2;
+}
+
+const NAMES = {
+    random: "Any free cell",
+    anywhere: "Next to the recall, random direction",
+    rule: "Next to the recall, toward similar (ours)",
+};
+
+function percent(x)
+{
+    return Math.round(x * 100) + "%";
+}
+
+function runVerify()
+{
+    document.getElementById("results").innerHTML = "<p><i>Running&hellip;</i></p>";
+    document.getElementById("results2").innerHTML = "<p><i>Running&hellip;</i></p>";
+    setTimeout(experiment, 20);
+}
+
+function experiment()
+{
+    spacing();
+
+    // the second first, so Figure 1 is left with the first's last order
+    const r2 = verify2();
+    const r = verify();
+    const claim1 = r.rule.similarity > r.anywhere.similarity && r.anywhere.similarity > r.random.similarity;
+    const claim2 = r.rule.gaps > 0 && r.rule.purity > r.random.purity && r.rule.named > r.random.named;
+    let rows = "";
+
+    for (const how of ["random", "anywhere", "rule"])
+    {
+        const v = r[how];
+
+        rows += `<tr><td>${NAMES[how]}</td><td>${v.similarity.toFixed(3)}</td><td>${v.gaps.toFixed(1)}</td>`
+            + `<td>${v.gaps > 0 ? percent(v.purity) : "&ndash;"}</td><td>${v.gaps > 0 ? percent(v.named) : "&ndash;"}</td></tr>`;
+    }
+
+    document.getElementById("results").innerHTML = `
+        <table>
+            <thead><tr><th>Placement</th><th>Neighbour sim.</th><th>Gaps</th><th>Purity</th><th>Named</th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table>
+        <p class="caption"><b>Table 1.</b> Means over ${RUNS} recall orders of ${topics().length} topics, unit ${UNIT},
+        spacing ${SPACING}. Gaps are fine cells. Purity: share of the most common theme among the memories around a
+        gap. Named: share of gaps whose first shared word belongs to that theme.</p>
+        <p>Claim 1 ${claim1 ? "holds" : "does not hold"}: neighbour similarity is
+        ${r.rule.similarity.toFixed(3)} against ${r.anywhere.similarity.toFixed(3)} and ${r.random.similarity.toFixed(3)}.
+        Claim 2 ${claim2 ? "holds" : "does not hold"}${r.rule.gaps > 0 ? `, on ${r.rule.gaps.toFixed(1)} gap cells per order` : ": no gaps form"}.
+        Figure 1 shows the last order placed by the rule.</p>`;
+
+    const METHODS = { words: "Shared words", graph: "Links", lattice: "Lattice gaps (ours)" };
+    let rows2 = "";
+
+    for (const how of ["words", "graph", "lattice"])
+    {
+        rows2 += `<tr><td>${METHODS[how]}</td>`;
+
+        for (const mode of ["random", "sessions"])
+        {
+            const v = r2[mode][how];
+
+            rows2 += `<td>${v.proposals.toFixed(1)}</td><td>${percent(v.precision)}</td><td>${v.themes.toFixed(2)}</td>`;
+        }
+
+        rows2 += "</tr>";
+    }
+
+    const best = ["words", "graph", "lattice"].reduce((a, b) => r2.sessions[a].themes >= r2.sessions[b].themes ? a : b);
+
+    document.getElementById("results2").innerHTML = `
+        <table>
+            <thead>
+                <tr><th></th><th colspan="3" style="text-align:center">Random order</th><th colspan="3" style="text-align:center">Sessions</th></tr>
+                <tr><th>Method</th><th>Proposals</th><th>Good</th><th>Themes</th><th>Proposals</th><th>Good</th><th>Themes</th></tr>
+            </thead>
+            <tbody>${rows2}</tbody>
+        </table>
+        <p class="caption"><b>Table 2.</b> Means over ${RUNS} orders of ${topics2().length} topics in four themes, unit ${UNIT},
+        spacing ${SPACING}. Good: share of proposals that are good. Themes: themes with at least one good proposal.</p>
+        <p>${best === "lattice" ? "Lattice gaps find the most themes." : `${METHODS[best]} find${best === "words" ? "" : "s"} the most themes; lattice gaps do not yet beat it.`}
+        Sessions ${r2.sessions.lattice.themes > r2.random.lattice.themes ? "help" : "do not help"} the lattice
+        (${r2.random.lattice.themes.toFixed(2)} to ${r2.sessions.lattice.themes.toFixed(2)} themes).</p>`;
+    from = { x: 0, y: 0 };
+    lastSearch = null;
+    document.getElementById("found").textContent = "";
+    draw();
+}
+
+// the memories of elainable placed by the rule in one recall order
+// the memories chosen: those of elainable in one recall order, or made-up ones placed in
+// sessions as in Table 3. A made-up set gets a search to try from one of its memories
+function fill()
+{
+    spacing();
+
+    const set = document.getElementById("set").value;
+    const queryBox = document.getElementById("query");
+
+    if (set === "elainable")
+    {
+        const rand = random(7);
+
+        build(shuffle(topics(), rand), "rule", rand);
+        queryBox.placeholder = "Search";
+    }
+    else
+    {
+        const rand = random(4242 + Number(set));
+
+        PUSH = true;
+        build2(sessions(bigTopics(Number(set), 25, rand), rand));
+
+        const some = [...grid.values()][Math.floor(grid.size / 2)];
+
+        queryBox.placeholder = "Search, e.g. " + some.topic.split(" ").slice(0, 2).join(" ");
+    }
+
+    from = { x: 0, y: 0 };
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    lastSearch = null;
+    document.getElementById("found").textContent = "";
+    draw();
+}
+
+function scale(themes, now = false)
+{
+    document.getElementById("results3").innerHTML = "<p><i>Running&hellip;</i></p>";
+
+    const run = () =>
+    {
+        const r = verify3(themes);
+        const NAMES3 = { grep: "Grep, reading all", top: "Down the layers (ours)" };
+        let rows = "";
+
+        for (const how of ["grep", "top"])
+        {
+            const v = r[how];
+
+            rows += `<tr><td>${NAMES3[how]}</td><td>${percent(v.right)}</td><td>${v.reads.toFixed(0)}</td>`
+                + `<td>${(v.reads / r.memories * 100).toFixed(1)}%</td></tr>`;
+        }
+
+        document.getElementById("results3").innerHTML = `
+            <table>
+                <thead>
+                    <tr><th>Search</th><th>Found</th><th>Reads</th><th>Of all</th></tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+            <p class="caption"><b>Table 3.</b> ${r.memories} memories, 240 questions, beam ${r.beam}. Found: share of questions
+            whose best answer is as similar as the one asked about. Reads: names and memories read per question.</p>
+            <p>Coming down the layers reads ${(r.top.reads / r.memories * 100).toFixed(1)}% of what grep reads and
+            finds ${percent(r.top.right)} of what grep finds.</p>`;
+
+        // the figures go back to the memories of elainable
+        fill();
+    };
+
+    if (now)
+    {
+        run();
+    }
+    else
+    {
+        setTimeout(run, 20);
+    }
+}
+
+document.getElementById("scale1").addEventListener("click", () => scale(40));
+document.getElementById("scale4").addEventListener("click", () => scale(160));
+document.getElementById("scale8").addEventListener("click", () => scale(320));
+document.getElementById("verify").addEventListener("click", runVerify);
+document.getElementById("fill").addEventListener("click", fill);
+document.getElementById("unit").addEventListener("change", () =>
+{
+    spacing();
+    draw();
+});
+document.getElementById("clear").addEventListener("click", () =>
+{
+    reset();
+    from = { x: 0, y: 0 };
+    lastSearch = null;
+    document.getElementById("picked").textContent = "";
+    document.getElementById("found").textContent = "";
+    draw();
+});
+document.getElementById("topic").addEventListener("keydown", e => e.key === "Enter" && remember());
+
+function find()
+{
+    const query = document.getElementById("query").value.trim();
+    const out = document.getElementById("found");
+
+    if (query.length === 0 || grid.size === 0)
+    {
+        lastSearch = null;
+        out.textContent = "";
+        draw();
+
+        return;
+    }
+
+    stack = layout().layers;
+    lastSearch = descend(stack, query, beamFor(grid.size));
+
+    const list = lastSearch.results.map(f => `${f.cell.topic} (${f.sim.toFixed(2)})`).join("; ");
+
+    out.innerHTML = `<b>Search.</b> Read ${lastSearch.read} names and memories for ${grid.size} memories, down
+        ${stack.length} layer${stack.length === 1 ? "" : "s"}. ${list.length ? "Found: " + list + "." : "Nothing similar."}`;
+    draw();
+}
+
+document.getElementById("query").addEventListener("keydown", e => e.key === "Enter" && find());
+
+// the system's light or dark, until one is picked; the pick is kept
+function setTheme(dark)
+{
+    document.documentElement.classList.toggle("dark", dark);
+    document.getElementById("theme").textContent = dark ? "Light" : "Dark";
+    draw();
+}
+
+document.getElementById("theme").addEventListener("click", () =>
+{
+    const dark = !document.documentElement.classList.contains("dark");
+
+    localStorage.setItem("theme", dark ? "dark" : "light");
+    setTheme(dark);
+});
+
+spacing();
+
+const saved = localStorage.getItem("theme");
+
+setTheme(saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e =>
+{
+    if (!localStorage.getItem("theme"))
+    {
+        setTheme(e.matches);
+    }
+});
+
+// index.html#run runs the experiment on open
+// the page opens full; index.html#?zoom=3 opens zoomed in
+fill();
+
+// for a link that shows something at once: #run runs the experiment, #run-dark in the dark;
+// after a ?, zoom=3 zooms in, q=words searches, scale=40 fills Table 3 with 40 themes
+const hash = new URLSearchParams(location.hash.split("?")[1] || "");
+
+
+if (location.hash.startsWith("#run"))
+{
+    if (location.hash.startsWith("#run-dark"))
+    {
+        setTheme(true);
+    }
+
+    experiment();
+}
+
+if (Number(hash.get("zoom")) > 0)
+{
+    zoom = Number(hash.get("zoom"));
+    draw();
+}
+
+// set=40 or set=160 fills a made-up set; q=auto then searches the example it offers
+if (hash.get("set"))
+{
+    document.getElementById("set").value = hash.get("set");
+    fill();
+}
+
+if (hash.get("yaw"))
+{
+    camera.yaw = Number(hash.get("yaw"));
+    camera.pitch = Number(hash.get("pitch") || camera.pitch);
+    drawStack();
+}
+
+if (Number(hash.get("scale")) > 0)
+{
+    scale(Number(hash.get("scale")), true);
+}
+
+if (hash.get("q"))
+{
+    const box = document.getElementById("query");
+
+    box.value = hash.get("q") === "auto" ? box.placeholder.replace(/^.*e\.g\. /, "") : hash.get("q");
+    find();
+}
+</script>
+</body>
+</html>
